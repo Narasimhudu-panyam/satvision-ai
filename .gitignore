@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Downloaded imagery and model artifacts
+data/downloads/**
+data/raw/**
+data/processed/**
+data/interim/**
+data/external/**
+!data/**/.gitkeep
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Generated evaluation outputs (keep report directory tracked)
+reports/generated/**
+!reports/generated/.gitkeep
+reports/visualizations/**
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini

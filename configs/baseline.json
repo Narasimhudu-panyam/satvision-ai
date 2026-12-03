@@ -1,0 +1,8 @@
+{
+  "band": "NIR",
+  "subset_scenes": 20,
+  "validation_fraction": 0.2,
+  "seed": 42,
+  "data_range": 65535,
+  "interpolation": "bicubic"
+}
