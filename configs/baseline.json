@@ -1,8 +1,17 @@
 {
+  "data_root": "data/processed/probav_nir_12",
   "band": "NIR",
-  "subset_scenes": 20,
-  "validation_fraction": 0.2,
+  "split": "validation",
+  "scene_ids": ["imgset0626", "imgset0708", "imgset0822"],
+  "subset_scenes": 12,
+  "validation_fraction": 0.25,
   "seed": 42,
+  "scale_factor": 3,
   "data_range": 65535,
-  "interpolation": "bicubic"
+  "data_range_policy": "fixed full uint16 code range; do not clip imagery to nominal 14-bit",
+  "interpolation": "Pillow bicubic",
+  "clip_prediction": false,
+  "lr_observation_selection": "maximum clear pixels in QM mask; lexical filename tie-break",
+  "lr_mask_projection": "nearest neighbor to HR grid",
+  "ssim_window_size": 7
 }

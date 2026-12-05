@@ -26,6 +26,8 @@ data/external/**
 *.pth
 *.ckpt
 *.onnx
+checkpoints/
+runs/
 
 # Generated evaluation outputs (keep report directory tracked)
 reports/generated/**
