@@ -1,13 +1,37 @@
 """Synthetic unit tests for normalization, masked loss and checkpoint restore."""
 
+import json
+
 import numpy as np
 import pytest
 import torch
+from torch.utils.data import DataLoader, Dataset
 
 from satvision_ai.losses import masked_l1_loss
 from satvision_ai.models.rrdbnet import RRDBNet, RRDBNetConfig
 from satvision_ai.normalization import denormalize_tensor, normalize_dn
-from satvision_ai.training import TrainingConfig, load_checkpoint, save_checkpoint
+from satvision_ai.training import TrainingConfig, load_checkpoint, save_checkpoint, train_model
+
+
+class _TinyTrainDataset(Dataset):
+    def __init__(self) -> None:
+        self.scene_ids = ["synthetic-train"]
+
+    def __len__(self) -> int:
+        return 1
+
+    def __getitem__(self, index: int):
+        if index != 0:
+            raise IndexError(index)
+        lr = torch.full((1, 4, 4), 0.25)
+        hr = torch.nn.functional.interpolate(lr.unsqueeze(0), scale_factor=3, mode="nearest")[0]
+        return {
+            "lr": lr,
+            "hr": hr,
+            "valid_mask": torch.ones((1, 12, 12), dtype=torch.bool),
+            "scene_id": "synthetic-train",
+            "lr_frame": "synthetic.png",
+        }
 
 
 def test_dn_normalization_is_reversible_without_14_bit_clipping() -> None:
@@ -65,3 +89,34 @@ def test_checkpoint_round_trip_restores_weights_and_optimizer(tmp_path) -> None:
     assert restored_optimizer.state
     for expected, actual in zip(model.parameters(), restored.parameters(), strict=True):
         torch.testing.assert_close(expected, actual)
+
+
+def test_training_logs_each_epoch_and_saves_configured_resumable_snapshots(tmp_path) -> None:
+    torch.manual_seed(3)
+    loader = DataLoader(_TinyTrainDataset(), batch_size=1, generator=torch.Generator().manual_seed(3))
+    model_config = RRDBNetConfig(num_features=4, growth_channels=2, num_rrdb_blocks=1)
+    model = RRDBNet(model_config)
+    config = TrainingConfig(
+        epochs=3,
+        batch_size=1,
+        gradient_accumulation_steps=1,
+        mixed_precision=False,
+        seed=3,
+        device="cpu",
+        checkpoint_every_epochs=2,
+        keep_epoch_snapshots=True,
+    )
+    checkpoint = tmp_path / "latest.pt"
+    log = tmp_path / "training.jsonl"
+
+    result = train_model(model, loader, config, checkpoint, log)
+
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    epoch_two = torch.load(tmp_path / "latest_epoch_0002.pt", map_location="cpu", weights_only=True)
+    final_snapshot = torch.load(tmp_path / "latest_epoch_0003.pt", map_location="cpu", weights_only=True)
+    latest = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    assert [record["epoch"] for record in records] == [1, 2, 3]
+    assert all("learning_rate" in record and "epoch_elapsed_seconds" in record for record in records)
+    assert epoch_two["epoch"] == 2
+    assert final_snapshot["epoch"] == latest["epoch"] == 3
+    assert result["epochs_completed"] == 3

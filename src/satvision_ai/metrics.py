@@ -27,8 +27,14 @@ def masked_metrics(
     valid_mask: NDArray[np.generic],
     data_range: float,
     window_size: int = 7,
+    allow_prediction_outside_range: bool = False,
 ) -> ImageMetrics:
-    """Compute masked PSNR, valid-window SSIM, and MAE on 2D images."""
+    """Compute masked PSNR, valid-window SSIM, and MAE on 2D images.
+
+    ``allow_prediction_outside_range`` supports unclipped neural outputs. The
+    reference remains required to lie in ``[0, data_range]``; predictions are
+    still required to be finite on every valid pixel.
+    """
     pred = np.asarray(prediction, dtype=np.float64)
     ref = np.asarray(reference, dtype=np.float64)
     mask = np.asarray(valid_mask, dtype=bool)
@@ -44,8 +50,12 @@ def masked_metrics(
         raise ValueError("valid_mask contains no valid pixels")
     if not np.isfinite(pred[mask]).all() or not np.isfinite(ref[mask]).all():
         raise ValueError("valid pixels contain non-finite values")
-    if (pred[mask] < 0).any() or (ref[mask] < 0).any() or (pred[mask] > data_range).any() or (ref[mask] > data_range).any():
-        raise ValueError("valid image values must lie in [0, data_range]")
+    if (ref[mask] < 0).any() or (ref[mask] > data_range).any():
+        raise ValueError("valid reference values must lie in [0, data_range]")
+    if not allow_prediction_outside_range and (
+        (pred[mask] < 0).any() or (pred[mask] > data_range).any()
+    ):
+        raise ValueError("valid prediction values must lie in [0, data_range]")
 
     difference = pred[mask] - ref[mask]
     mae = float(np.mean(np.abs(difference)))

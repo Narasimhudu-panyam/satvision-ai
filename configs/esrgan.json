@@ -1,0 +1,29 @@
+{
+  "discriminator": {
+    "in_channels": 1,
+    "base_features": 32,
+    "num_layers": 4,
+    "negative_slope": 0.2
+  },
+  "training": {
+    "epochs": 50,
+    "checkpoint_every_epochs": 5,
+    "batch_size": 1,
+    "gradient_accumulation_steps": 4,
+    "generator_learning_rate": 0.00001,
+    "discriminator_learning_rate": 0.00001,
+    "lambda_reconstruction": 1.0,
+    "lambda_adversarial": 0.001,
+    "lambda_discriminator": 1.0,
+    "mixed_precision": true,
+    "seed": 42,
+    "device": "auto",
+    "max_grad_norm": 1.0
+  },
+  "outputs": {
+    "pretrained_marker_path": "checkpoints/task006_rrdbnet_pretrained.complete.json",
+    "checkpoint_path": "checkpoints/task006_esrgan_latest.pt",
+    "log_path": "reports/generated/task006_esrgan_training.jsonl",
+    "complete_marker_path": "checkpoints/task006_esrgan.complete.json"
+  }
+}

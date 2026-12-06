@@ -16,18 +16,18 @@ from satvision_ai.probav import Scene, inspect_scene
 
 
 @torch.inference_mode()
-def evaluate_model_scene(
+def predict_model_scene(
     model: torch.nn.Module,
     scene: Scene,
     data_range: float = UINT16_MAX,
     normalization_scale: float = UINT16_MAX,
     device: torch.device | None = None,
 ) -> dict[str, Any]:
-    """Evaluate one model against HR using Task 004 frame selection, mask, and metrics.
+    """Return one model prediction and shared Task 004 source arrays and masks.
 
     Predictions are inverse-normalized without clipping. If the model emits
-    valid-pixel values outside the declared metric interval, the shared metric
-    function raises rather than silently clipping those predictions.
+    valid-pixel values outside the declared metric interval, evaluation will
+    fail rather than silently clipping those predictions.
     """
     issues = inspect_scene(scene)
     if issues:
@@ -69,13 +69,47 @@ def evaluate_model_scene(
 
     # Identical to Task 004: best-clear LR frame and HR-SM & projected LR-QM.
     valid = (hr_mask == 1) & nearest_upsample_mask(lr_mask, hr.shape)
-    valid &= np.isfinite(prediction) & np.isfinite(hr)
-    metrics = masked_metrics(prediction, hr, valid, data_range)
+    if not np.isfinite(prediction[valid]).all():
+        raise ValueError(f"model prediction has non-finite values on valid pixels in {scene.scene_id}")
     return {
         "scene_id": scene.scene_id,
         "lr_frame": frame.name,
+        "lr": lr,
+        "hr": hr,
+        "prediction": prediction,
+        "lr_mask": lr_mask == 1,
+        "hr_mask": hr_mask == 1,
+        "projected_lr_mask": nearest_upsample_mask(lr_mask, hr.shape),
+        "valid_mask": valid,
+        "data_range": data_range,
+        "normalization_scale": normalization_scale,
+    }
+
+
+def evaluate_model_scene(
+    model: torch.nn.Module,
+    scene: Scene,
+    data_range: float = UINT16_MAX,
+    normalization_scale: float = UINT16_MAX,
+    device: torch.device | None = None,
+) -> dict[str, Any]:
+    """Evaluate one model with Task 004 frame selection, mask and metric protocol."""
+    arrays = predict_model_scene(model, scene, data_range, normalization_scale, device)
+    prediction = arrays["prediction"]
+    hr = arrays["hr"]
+    valid = arrays["valid_mask"]
+    metrics = masked_metrics(
+        prediction, hr, valid, data_range, allow_prediction_outside_range=True
+    )
+    difference = prediction[valid].astype(np.float64) - hr[valid].astype(np.float64)
+    mse = float(np.mean(np.square(difference)))
+    return {
+        "scene_id": arrays["scene_id"],
+        "lr_frame": arrays["lr_frame"],
         **asdict(metrics),
         "valid_pixel_percent": 100.0 * metrics.valid_pixels / int(hr.size),
+        "total_hr_pixels": int(hr.size),
+        "mse": mse,
         "data_range": data_range,
         "normalization_scale": normalization_scale,
         "metric_protocol": "Task 004 masked PSNR/SSIM/MAE; no prediction clipping",

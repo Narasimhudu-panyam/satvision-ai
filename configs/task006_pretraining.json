@@ -1,0 +1,43 @@
+{
+  "model": {
+    "in_channels": 1,
+    "out_channels": 1,
+    "num_features": 32,
+    "growth_channels": 16,
+    "num_rrdb_blocks": 3,
+    "scale_factor": 3,
+    "residual_scale": 0.2,
+    "negative_slope": 0.2
+  },
+  "data": {
+    "data_root": "data/processed/probav_nir_12",
+    "manifest_path": "data/manifests/probav_nir_12_manifest.json",
+    "band": "NIR",
+    "normalization_scale": 65535,
+    "patch_size_lr": 32,
+    "min_valid_fraction": 0.25,
+    "verify_hashes": true
+  },
+  "training": {
+    "epochs": 100,
+    "batch_size": 1,
+    "gradient_accumulation_steps": 4,
+    "learning_rate": 0.0001,
+    "num_workers": 0,
+    "mixed_precision": true,
+    "seed": 42,
+    "device": "auto",
+    "max_grad_norm": 1.0,
+    "checkpoint_every_epochs": 10,
+    "keep_epoch_snapshots": true
+  },
+  "outputs": {
+    "checkpoint_path": "checkpoints/task006_rrdbnet_pretrained.pt",
+    "log_path": "reports/generated/task006_rrdbnet_pretraining.jsonl",
+    "smoke_summary_path": "reports/generated/task006_pretrain_smoke.json",
+    "pilot_checkpoint_path": "checkpoints/task006_pretrain_pilot.pt",
+    "pilot_log_path": "reports/generated/task006_pretrain_pilot.jsonl",
+    "pilot_summary_path": "reports/generated/task006_pretrain_pilot.json",
+    "pretraining_complete_marker_path": "checkpoints/task006_rrdbnet_pretrained.complete.json"
+  }
+}

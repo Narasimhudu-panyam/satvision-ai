@@ -55,3 +55,23 @@ def test_valid_pixel_values_must_fit_declared_range() -> None:
     prediction = np.full((8, 8), 2.0)
     with pytest.raises(ValueError, match=r"\[0, data_range\]"):
         masked_metrics(prediction, np.zeros((8, 8)), np.ones((8, 8)), 1)
+
+
+def test_learned_metrics_can_score_unclipped_finite_predictions() -> None:
+    reference = np.full((9, 9), 10.0)
+    prediction = reference.copy()
+    prediction[4, 4] = 70000.0
+    mask = np.ones((9, 9), dtype=bool)
+
+    result = masked_metrics(
+        prediction,
+        reference,
+        mask,
+        65535,
+        allow_prediction_outside_range=True,
+    )
+
+    assert result.valid_pixels == 81
+    assert result.mae > 0
+    with pytest.raises(ValueError, match="prediction values"):
+        masked_metrics(prediction, reference, mask, 65535)

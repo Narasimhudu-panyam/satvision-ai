@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import random
@@ -32,6 +33,8 @@ class TrainingConfig:
     seed: int = 42
     device: str = "auto"
     max_grad_norm: float = 1.0
+    checkpoint_every_epochs: int = 1
+    keep_epoch_snapshots: bool = False
 
     def __post_init__(self) -> None:
         if self.epochs <= 0 or self.batch_size <= 0 or self.gradient_accumulation_steps <= 0:
@@ -40,6 +43,8 @@ class TrainingConfig:
             raise ValueError("learning_rate must be finite and positive")
         if self.num_workers < 0:
             raise ValueError("num_workers must be nonnegative")
+        if self.checkpoint_every_epochs <= 0:
+            raise ValueError("checkpoint_every_epochs must be positive")
         if not np.isfinite(self.max_grad_norm) or self.max_grad_norm <= 0:
             raise ValueError("max_grad_norm must be finite and positive")
 
@@ -89,6 +94,7 @@ def save_checkpoint(
         raise FileExistsError(f"temporary checkpoint already exists: {temporary}")
     checkpoint: dict[str, Any] = {
         "schema_version": 1,
+        "training_purpose": "rrdbnet_masked_l1_pretraining",
         "model_state_dict": model.state_dict(),
         "optimizer_state_dict": optimizer.state_dict(),
         "scaler_state_dict": scaler.state_dict(),
@@ -103,6 +109,7 @@ def save_checkpoint(
             if train_loader is not None and train_loader.generator is not None
             else None
         ),
+        "dataset_metadata": training_dataset_metadata(train_loader),
     }
     try:
         torch.save(checkpoint, temporary)
@@ -212,7 +219,8 @@ def train_model(
         raise ValueError("max_optimizer_steps must be positive or None")
     checkpoint_path = Path(checkpoint_path)
     log_path = Path(log_path)
-    if checkpoint_path.exists():
+    resume_is_output = resume_from is not None and Path(resume_from).resolve() == checkpoint_path.resolve()
+    if checkpoint_path.exists() and not resume_is_output:
         raise FileExistsError(f"refusing to overwrite existing checkpoint: {checkpoint_path}")
 
     device = resolve_device(config.device)
@@ -231,17 +239,30 @@ def train_model(
             scaler=scaler,
             train_loader=train_loader,
         )
+        if saved.get("training_purpose") != "rrdbnet_masked_l1_pretraining":
+            raise ValueError(
+                "resume checkpoint is not a SatVision RRDBNet masked-L1 pretraining checkpoint; "
+                "Task 005 smoke checkpoints and pilot checkpoints cannot be resumed as full training"
+            )
+        if saved.get("training_config") != asdict(config):
+            raise ValueError("resume checkpoint training config differs from the current config")
+        if saved.get("dataset_metadata") != training_dataset_metadata(train_loader):
+            raise ValueError("resume checkpoint dataset/manifest metadata differs from the current dataset")
         first_epoch = int(saved.get("epoch", 0))
         global_step = int(saved.get("global_step", 0))
         if first_epoch >= config.epochs:
             raise ValueError("checkpoint epoch is already at or beyond configured total epochs")
     started = time.perf_counter()
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    checkpoint_written = False
+    checkpoint_written = resume_is_output
     last_epoch_loss: float | None = None
     last_validation_loss: float | None = None
     last_gradient_norm: float | None = None
     last_gradient_parameter_count = 0
+    last_epoch_gpu_memory: dict[str, int] | None = None
+    peak_training_gpu_memory = {"peak_allocated_bytes": 0, "peak_reserved_bytes": 0}
+    consecutive_nonfinite_gradient_updates = 0
+    consecutive_nonfinite_loss_batches = 0
 
     with log_path.open("a", encoding="utf-8") as log_stream:
         for epoch in range(first_epoch, config.epochs):
@@ -257,28 +278,115 @@ def train_model(
             pending_loss = 0.0
             epoch_scenes: set[str] = set()
             epoch_lr_frames: set[str] = set()
+            skipped_gradient_updates = 0
+            skipped_nonfinite_loss_batches = 0
             epoch_started = time.perf_counter()
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
+                torch.cuda.reset_peak_memory_stats(device)
 
-            def optimizer_update() -> None:
+            def optimizer_update(epoch_number: int = epoch + 1) -> None:
                 nonlocal global_step, accumulated_microbatches, accumulated_valid_weight
                 nonlocal last_gradient_norm, last_gradient_parameter_count
+                nonlocal consecutive_nonfinite_gradient_updates, skipped_gradient_updates
                 scaler.unscale_(optimizer)
                 gradient_parameters = 0
+                has_nonfinite_gradient = False
                 for parameter in model.parameters():
                     if parameter.grad is not None:
                         gradient_parameters += 1
                         if not bool(torch.isfinite(parameter.grad).all()):
-                            raise FloatingPointError("non-finite gradient encountered during training")
+                            has_nonfinite_gradient = True
+                            break
                         parameter.grad.div_(accumulated_valid_weight)
                 if gradient_parameters == 0:
                     raise RuntimeError("backward pass produced no parameter gradients")
+                if has_nonfinite_gradient:
+                    consecutive_nonfinite_gradient_updates += 1
+                    skipped_gradient_updates += 1
+                    scale_before = float(scaler.get_scale())
+                    if use_amp:
+                        # GradScaler has recorded the overflow during unscale_; step skips the
+                        # update and update() backs off the scale for the next accumulation.
+                        scaler.step(optimizer)
+                        scaler.update()
+                    optimizer.zero_grad(set_to_none=True)
+                    accumulated_microbatches = 0
+                    accumulated_valid_weight = 0.0
+                    log_stream.write(
+                        json.dumps(
+                            {
+                                "event": "nonfinite_gradient_update_skipped",
+                                "epoch": epoch_number,
+                                "global_step": global_step,
+                                "consecutive_events": consecutive_nonfinite_gradient_updates,
+                                "scale_before": scale_before,
+                                "scale_after": float(scaler.get_scale()),
+                            },
+                            allow_nan=False,
+                        )
+                        + "\n"
+                    )
+                    log_stream.flush()
+                    if consecutive_nonfinite_gradient_updates >= 3 or not use_amp:
+                        log_stream.write(
+                            json.dumps(
+                                {
+                                    "event": "persistent_numerical_instability_stop",
+                                    "epoch": epoch_number,
+                                    "global_step": global_step,
+                                    "reason": "three consecutive non-finite gradient updates"
+                                    if use_amp
+                                    else "non-finite gradients without mixed precision recovery",
+                                },
+                                allow_nan=False,
+                            )
+                            + "\n"
+                        )
+                        log_stream.flush()
+                        raise FloatingPointError(
+                            "persistent non-finite gradients; stopped at the last saved checkpoint"
+                        )
+                    return
+
                 grad_norm = torch.nn.utils.clip_grad_norm_(
-                    model.parameters(), config.max_grad_norm, error_if_nonfinite=True
+                    model.parameters(), config.max_grad_norm, error_if_nonfinite=False
                 )
+                if not bool(torch.isfinite(grad_norm)):
+                    consecutive_nonfinite_gradient_updates += 1
+                    skipped_gradient_updates += 1
+                    scale_before = float(scaler.get_scale())
+                    if use_amp:
+                        scaler.update(new_scale=max(scale_before * 0.5, 1.0))
+                    optimizer.zero_grad(set_to_none=True)
+                    accumulated_microbatches = 0
+                    accumulated_valid_weight = 0.0
+                    log_stream.write(
+                        json.dumps(
+                            {
+                                "event": "nonfinite_gradient_norm_update_skipped",
+                                "epoch": epoch_number,
+                                "global_step": global_step,
+                                "consecutive_events": consecutive_nonfinite_gradient_updates,
+                                "scale_before": scale_before,
+                                "scale_after": float(scaler.get_scale()),
+                            },
+                            allow_nan=False,
+                        )
+                        + "\n"
+                    )
+                    log_stream.flush()
+                    if consecutive_nonfinite_gradient_updates >= 3 or not use_amp:
+                        raise FloatingPointError(
+                            "persistent non-finite gradient norm; stopped at the last saved checkpoint"
+                        )
+                    return
+
                 last_gradient_norm = float(grad_norm.item())
                 last_gradient_parameter_count = gradient_parameters
                 scaler.step(optimizer)
                 scaler.update()
+                consecutive_nonfinite_gradient_updates = 0
                 optimizer.zero_grad(set_to_none=True)
                 accumulated_microbatches = 0
                 accumulated_valid_weight = 0.0
@@ -296,7 +404,45 @@ def train_model(
                     prediction = model(lr)
                     loss = masked_l1_loss(prediction, hr, valid)
                 if not bool(torch.isfinite(loss)):
-                    raise FloatingPointError("non-finite masked L1 loss encountered")
+                    skipped_nonfinite_loss_batches += 1
+                    consecutive_nonfinite_loss_batches += 1
+                    discarded_accumulation = accumulated_microbatches
+                    optimizer.zero_grad(set_to_none=True)
+                    accumulated_microbatches = 0
+                    accumulated_valid_weight = 0.0
+                    log_stream.write(
+                        json.dumps(
+                            {
+                                "event": "nonfinite_loss_batch_skipped",
+                                "epoch": epoch + 1,
+                                "global_step": global_step,
+                                "consecutive_events": consecutive_nonfinite_loss_batches,
+                                "discarded_accumulation_microbatches": discarded_accumulation,
+                            },
+                            allow_nan=False,
+                        )
+                        + "\n"
+                    )
+                    log_stream.flush()
+                    if consecutive_nonfinite_loss_batches >= 3:
+                        log_stream.write(
+                            json.dumps(
+                                {
+                                    "event": "persistent_numerical_instability_stop",
+                                    "epoch": epoch + 1,
+                                    "global_step": global_step,
+                                    "reason": "three consecutive non-finite loss batches",
+                                },
+                                allow_nan=False,
+                            )
+                            + "\n"
+                        )
+                        log_stream.flush()
+                        raise FloatingPointError(
+                            "persistent non-finite losses; stopped at the last saved checkpoint"
+                        )
+                    continue
+                consecutive_nonfinite_loss_batches = 0
                 count = int(valid.sum().item())
                 pixels_per_sample = int(valid[0].numel())
                 normalization_pixels = int(train_loader.batch_size or 1) * pixels_per_sample
@@ -323,6 +469,17 @@ def train_model(
 
             if device.type == "cuda":
                 torch.cuda.synchronize(device)
+                last_epoch_gpu_memory = {
+                    "peak_allocated_bytes": int(torch.cuda.max_memory_allocated(device)),
+                    "peak_reserved_bytes": int(torch.cuda.max_memory_reserved(device)),
+                }
+            else:
+                last_epoch_gpu_memory = None
+            if last_epoch_gpu_memory is not None:
+                for key, current_peak in peak_training_gpu_memory.items():
+                    peak_training_gpu_memory[key] = max(
+                        current_peak, last_epoch_gpu_memory[key]
+                    )
             epoch_record = {
                 "event": "epoch",
                 "epoch": epoch + 1,
@@ -333,26 +490,59 @@ def train_model(
                 "epoch_elapsed_seconds": time.perf_counter() - epoch_started,
                 "device": str(device),
                 "mixed_precision": use_amp,
+                "learning_rate": float(optimizer.param_groups[0]["lr"]),
+                "gpu_memory_peak_allocated_bytes": (
+                    last_epoch_gpu_memory["peak_allocated_bytes"]
+                    if last_epoch_gpu_memory is not None
+                    else None
+                ),
+                "gpu_memory_peak_reserved_bytes": (
+                    last_epoch_gpu_memory["peak_reserved_bytes"]
+                    if last_epoch_gpu_memory is not None
+                    else None
+                ),
                 "last_microbatch_loss": pending_loss,
                 "scene_ids_seen": sorted(epoch_scenes),
                 "lr_frames_seen": sorted(epoch_lr_frames),
                 "gradient_norm_before_clipping": last_gradient_norm,
                 "gradient_parameter_count": last_gradient_parameter_count,
+                "skipped_gradient_updates": skipped_gradient_updates,
+                "skipped_nonfinite_loss_batches": skipped_nonfinite_loss_batches,
             }
             log_stream.write(json.dumps(epoch_record, allow_nan=False) + "\n")
             log_stream.flush()
-            save_checkpoint(
-                checkpoint_path,
-                model,
-                optimizer,
-                scaler,
-                epoch + 1,
-                global_step,
-                config,
-                overwrite=checkpoint_written,
-                train_loader=train_loader,
+            completed_epoch = epoch + 1
+            should_checkpoint = (
+                completed_epoch % config.checkpoint_every_epochs == 0
+                or completed_epoch == config.epochs
             )
-            checkpoint_written = True
+            if should_checkpoint:
+                if config.keep_epoch_snapshots:
+                    snapshot_path = checkpoint_path.with_name(
+                        f"{checkpoint_path.stem}_epoch_{completed_epoch:04d}{checkpoint_path.suffix}"
+                    )
+                    save_checkpoint(
+                        snapshot_path,
+                        model,
+                        optimizer,
+                        scaler,
+                        completed_epoch,
+                        global_step,
+                        config,
+                        train_loader=train_loader,
+                    )
+                save_checkpoint(
+                    checkpoint_path,
+                    model,
+                    optimizer,
+                    scaler,
+                    completed_epoch,
+                    global_step,
+                    config,
+                    overwrite=checkpoint_written,
+                    train_loader=train_loader,
+                )
+                checkpoint_written = True
             if max_optimizer_steps is not None and global_step >= max_optimizer_steps:
                 break
 
@@ -373,4 +563,45 @@ def train_model(
         "lr_frames_seen": sorted(epoch_lr_frames),
         "checkpoint_path": str(checkpoint_path),
         "log_path": str(log_path),
+        "last_epoch_gpu_memory_peak": last_epoch_gpu_memory,
+        "peak_gpu_memory_across_epochs": (
+            peak_training_gpu_memory if device.type == "cuda" else None
+        ),
+    }
+
+
+def training_dataset_metadata(loader: DataLoader[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """Return stable split/data settings and manifest hash for checkpoint auditing."""
+    if loader is None:
+        return None
+    dataset = loader.dataset
+    manifest_path = getattr(dataset, "manifest_path", None)
+    manifest_hash: str | None = None
+    if manifest_path is not None:
+        path = Path(manifest_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"training manifest is missing: {path}")
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        manifest_hash = digest.hexdigest()
+    attributes = (
+        "split",
+        "scene_ids",
+        "patch_size_lr",
+        "seed",
+        "scale",
+        "min_valid_fraction",
+    )
+    if not any(hasattr(dataset, attribute) for attribute in attributes):
+        return None
+    return {
+        "split": getattr(dataset, "split", None),
+        "scene_ids": sorted(getattr(dataset, "scene_ids", [])),
+        "patch_size_lr": getattr(dataset, "patch_size_lr", None),
+        "seed": getattr(dataset, "seed", None),
+        "scale": getattr(dataset, "scale", None),
+        "min_valid_fraction": getattr(dataset, "min_valid_fraction", None),
+        "manifest_sha256": manifest_hash,
     }

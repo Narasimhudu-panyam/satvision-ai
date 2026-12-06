@@ -1,6 +1,6 @@
 # SatVision AI
 
-SatVision AI is a reproducible research foundation for satellite-image super-resolution. It includes verified PROBA-V dataset utilities, the Task 004 bicubic baseline, and a lightweight single-channel RRDBNet reconstruction generator with manifest-backed data loading and a masked-L1 training pipeline. It does not implement adversarial ESRGAN training.
+SatVision AI is a reproducible research foundation for satellite-image super-resolution. It includes verified PROBA-V dataset utilities, the Task 004 bicubic baseline, a lightweight single-channel RRDBNet reconstruction pipeline, and an ESRGAN-inspired adversarial training/evaluation path. Task 006 training is approval-gated and must not be confused with the earlier one-step engineering smoke test.
 
 ## Scientific scope
 
@@ -119,19 +119,137 @@ Run one new training-only GPU smoke test from PowerShell (choose output paths th
   --summary reports/generated/rrdbnet_smoke_repro_summary.json
 ```
 
-The regular masked-L1 training loop supports small batches, gradient accumulation, CUDA mixed precision, deterministic seeds, optional validation-loss logging, checkpoint save/resume, and JSONL logs. The smoke option intentionally constructs only the manifest's training split. Normal training validation logging does not perform hyperparameter search or select checkpoints. Future learned-model evaluation uses `satvision_ai.model_evaluation.evaluate_model_scene`, which reuses Task 004's LR selection, mask and PSNR/SSIM/MAE functions without clipping predictions. No full training or adversarial training was started.
+The regular masked-L1 training loop supports small batches, gradient accumulation, CUDA mixed precision, deterministic seeds, optional validation-loss logging, checkpoint save/resume, and JSONL logs. The smoke option intentionally constructs only the manifest's training split. Normal training validation logging does not perform hyperparameter search or select checkpoints. Learned-model evaluation uses the Task 004 LR selection, mask and PSNR/SSIM/MAE functions without clipping predictions.
+
+## Task 006: ESRGAN-inspired training and evaluation
+
+Task 006 provides RRDBNet masked-L1 pretraining, completed-run markers, a single-channel PatchGAN discriminator, masked relativistic-average losses, resumable GAN checkpoints, exact Task 004 model evaluation, comparison figures, and training-curve rendering. It does not use an RGB perceptual network on NIR data. All commands below use the existing `.venv`; they do not install packages.
+
+An eight-update, training-only pilot is available for throughput and memory estimates. It uses only the 9 manifest training scenes and does **not** create a complete-pretraining marker or provide a quality evaluation. The full Phase 1 run below has now completed from seed 42 initialization, with no pilot checkpoint used.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_rrdbnet.py `
+  --config configs/task006_pretraining.json `
+  --pilot-steps 8 `
+  --device cuda
+```
+
+For a new run, use the configured 100-epoch masked-L1 pretraining command:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_rrdbnet.py `
+  --config configs/task006_pretraining.json `
+  --device cuda
+```
+
+The Task 006 pretraining config is separate from the Task 005 config, preserving the earlier default paths. It logs every epoch and saves resumable named snapshots every 10 epochs, alongside a latest-checkpoint copy. If interrupted, resume from the latest checkpoint using the same config and device:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_rrdbnet.py `
+  --config configs/task006_pretraining.json `
+  --device cuda `
+  --resume checkpoints/task006_rrdbnet_pretrained.pt
+```
+
+Completion is certified only after all configured epochs finish and the marker SHA-256 matches the checkpoint. Validation scenes are not loaded during pretraining by default.
+
+### Verified Phase 1 run
+
+The completed CUDA run used all 9 training scenes, 32x32 LR crops, batch size 1, four-step gradient accumulation, mixed precision, and 100 epochs. It completed 4,997 optimizer updates with final normalized training masked-L1 **0.0124991**. Three isolated FP16 gradient overflows were skipped by GradScaler at epochs 41, 53, and 93; each reduced the scale and training continued without consecutive instability. Cumulative per-epoch training time was **1,486.31 seconds (24m 46s)**. PyTorch allocator peak was **25,677,312 bytes allocated / 48,234,496 bytes reserved** (about 24.5/46.0 MiB; this does not include all driver or desktop VRAM use). The final model and optimizer states restored successfully from epoch 100.
+
+The SHA-256 verified checkpoint is `checkpoints/task006_rrdbnet_pretrained.pt`; ten-epoch snapshots are retained beside it. The epoch JSONL log is `reports/generated/task006_rrdbnet_pretraining.jsonl`, and its 100-record curve is `reports/visualizations/task006_rrdbnet_pretraining_curve.png`.
+
+The completed model was evaluated on the three held-out Task 004 scenes using the identical selected LR frames, masks, nominal-grid alignment, fixed data range 65535, and pooled masked PSNR/SSIM/MAE protocol. Bicubic was reproduced exactly. Results:
+
+| Model | Pooled PSNR (dB) | Pooled SSIM | Pooled MAE (DN) |
+|---|---:|---:|---:|
+| Bicubic | 38.875649 | 0.954982 | 584.079692 |
+| RRDBNet pretrained | 39.515650 | 0.950118 | 539.631394 |
+
+RRDBNet improved pooled PSNR by 0.640002 dB and reduced MAE by 44.448298 DN, while pooled SSIM decreased by 0.004865. Scene-level results are mixed; see `reports/generated/task006_model_comparison.md` and the comparison figures in `reports/visualizations/task006/`. At this Phase 1 checkpoint, adversarial training had not yet run. The estimates remain subject to nominal registration limitations and are not independently verified ground truth.
+
+### Completed Phase 2 adversarial training and Phase 3 evaluation
+
+The approved 50-epoch CUDA run started from the SHA-256 verified Phase 1 checkpoint and used only the nine manifest training scenes. It completed 2,496 optimizer updates after four isolated AMP overflow skips. Training-function duration was **1,678.06 seconds**; peak PyTorch allocator usage was **35,342,336 bytes allocated / 58,720,256 bytes reserved**. Resumable checkpoints were saved every five epochs, and the final generator, discriminator and optimizer states restored successfully.
+
+The final model was evaluated with the same selected LR frames, valid masks, nominal 3x raster alignment, metric range 65535, and pooled masked metrics used in Task 004. Validation data was not used for tuning.
+
+| Model | Pooled PSNR (dB) | Pooled SSIM | Pooled MAE (DN) |
+|---|---:|---:|---:|
+| Bicubic | 38.875649 | 0.954982 | 584.079692 |
+| RRDBNet pretrained | 39.515650 | 0.950118 | 539.631394 |
+| ESRGAN-inspired | 38.723054 | 0.955832 | 608.145985 |
+
+ESRGAN-inspired output improved pooled SSIM but regressed pooled PSNR and MAE versus both bicubic and pretrained RRDBNet. Per-scene results, overflow events, training curves, checkpoint verification, and scientific limitations are in `reports/generated/task006_phase2/task006_final_report.md`; actual comparison figures are in `reports/visualizations/task006_phase2/`.
+
+Before any prolonged adversarial run, execute the bounded eight-update GPU pilot. It writes separate pilot-only artifacts, estimates the configured 50-epoch runtime, verifies checkpoint restoration, and does not create an adversarial completion marker:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_esrgan.py `
+  --config configs/esrgan.json `
+  --base-config configs/rrdbnet.json `
+  --device cuda `
+  --pilot-steps 8 `
+  --checkpoint checkpoints/task006_esrgan_pilot.pt `
+  --log reports/generated/task006_esrgan_pilot.jsonl
+```
+
+Review the measured losses, GPU memory, stability, and projected runtime, then obtain explicit approval before running:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_esrgan.py `
+  --config configs/esrgan.json `
+  --base-config configs/rrdbnet.json `
+  --device cuda
+```
+
+The GAN command verifies the pretraining completion marker and checkpoint hash, loads only train-split patches, clips generator and discriminator gradients, detects non-finite values, and saves optimizer/scaler/RNG state every five epochs. Quality masks are propagated through the discriminator's exact receptive field; invalid input areas receive the same median fill in real and generated discriminator inputs. Patches without a fully valid discriminator receptive field contribute masked L1 only and are counted in the log. AMP overflow skips are logged with scaler changes; three consecutive skipped updates stop the run. The configured adversarial coefficient is a research starting value, not a validation-tuned choice.
+
+Resume an interrupted GAN run from its last completed epoch with the same settings:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/train_esrgan.py `
+  --config configs/esrgan.json `
+  --base-config configs/rrdbnet.json `
+  --device cuda `
+  --resume checkpoints/task006_esrgan_latest.pt
+```
+
+For a Phase 1-only comparison, evaluate the fixed Task 004 validation scenes against bicubic and pretrained RRDBNet:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/evaluate_task006.py `
+  --device cuda
+.\.venv\Scripts\python.exe scripts/plot_training_curves.py `
+  --log reports/generated/task006_rrdbnet_pretraining.jsonl
+```
+
+To include the completed adversarial model in a three-model comparison, pass its completion marker:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/plot_training_curves.py `
+  --log reports/generated/task006_esrgan_training.jsonl
+.\.venv\Scripts\python.exe scripts/evaluate_task006.py `
+  --device cuda `
+  --gan-marker checkpoints/task006_esrgan.complete.json
+```
+
+Evaluation checks that the same three LR frames and valid-pixel counts as Task 004 are used; the metric range is fixed at 65535. Metrics are pooled with Task 004's pixel/window weighting. Learned predictions are never clipped; finite predictions outside `[0,65535]` remain in the error calculations. Figures label HR as source reference and learned outputs as generated estimates whose details are not scientifically verified. Nominal grid matching is not proof of registration.
+
+For the completed three-model Phase 3 comparison, pass `--gan-marker checkpoints/task006_esrgan.complete.json` to `scripts/evaluate_task006.py`; this was run into the separate `reports/generated/task006_phase2/` and `reports/visualizations/task006_phase2/` paths to preserve the earlier Phase 1 reports. The discriminator uses 63x63 receptive fields. If masks leave no fully valid field in a 32x32 LR crop, GAN losses are skipped for that patch; an epoch with no valid discriminator update fails clearly. Review training-only logs before proposing future settings changes, and never tune them on the three validation scenes.
 
 ## Project map
 
 - `src/satvision_ai/`: reusable data, interpolation, metrics, model, loss, and training functions
 - `src/satvision_ai/models/`: RRDBNet generator modules
+- `src/satvision_ai/gan_training.py`: masked ESRGAN-inspired training loop and checkpoint verification
 - `scripts/`: command-line entry points
 - `tests/`: deterministic tests over synthetic arrays and temporary files only
 - `configs/`, `docs/`: configuration examples and methodology notes
 - `data/`: local data area; downloaded and prepared imagery is excluded from Git
 - `reports/`: generated evaluation reports (not committed)
 
-No model training or learned-model evaluation has been run. Task 003 dataset statistics and display-only visualizations and the Task 004 bicubic baseline are local evaluation artifacts, not learned-model results.
+Task 006 Phase 1 pretraining, Phase 2 adversarial training, and Phase 3 evaluation are complete as reported above. Task 005's one-step smoke artifacts remain implementation checks only. Task 003 dataset statistics, Task 004 bicubic results, and Task 006 model comparisons are real-data artifacts; the synthetic test suite is software verification only.
 
 ## Task 003: real dataset preparation
 
