@@ -1,0 +1,22 @@
+{
+  "sample_id": "landsat9_poppies_rgb_display",
+  "title": "Landsat 9 natural-color image of poppies in California",
+  "sensor": "Landsat 9 OLI",
+  "acquisition_date": "2023-04-15",
+  "source_page": "https://science.nasa.gov/mission/landsat/multimedia/",
+  "source_asset_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/landsat/2024/03/poppies_wallpaper.jpg?fit=clip&h=1024&w=1024",
+  "local_path": "data/external/task006b/landsat9_poppies_rgb.jpg",
+  "local_file_size_bytes": 197070,
+  "local_sha256": "0762ac5d519ab704e3da9e55e3f8ee0eaa5cfc95d67091641d7774ab08a04596",
+  "decoded_format": "JPEG",
+  "decoded_mode": "RGB",
+  "dimensions_width_height": [576, 1024],
+  "bit_depth": 8,
+  "license": "Public domain as a Landsat-derived NASA multimedia product",
+  "attribution": "USGS/NASA Landsat",
+  "use_limitations": [
+    "This is a display-stretched JPEG, not calibrated surface reflectance or raw Landsat measurements.",
+    "It has no same-sensor high-resolution reference and no geospatial metadata in this JPEG.",
+    "Any LR sample generated from it is a synthetic degradation benchmark, not a genuine satellite LR/HR pair."
+  ]
+}

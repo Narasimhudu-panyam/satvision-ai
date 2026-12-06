@@ -1,0 +1,98 @@
+{
+  "task": "006C",
+  "dataset_id": "satvision_rgb_display_samples_v1",
+  "purpose": "RGB inference robustness and synthetic degradation validation only",
+  "evaluation_kind": "synthetic_degradation_not_sensor_paired",
+  "created_date": "2026-12-06",
+  "model": "Real-ESRGAN realesr-general-x4v3, native x4",
+  "protocol": {
+    "input_color": "RGB",
+    "input_bit_depth": 8,
+    "dimension_preprocessing": "EXIF-transpose, then center-crop each decoded display image to dimensions divisible by 4; no crop for already divisible dimensions",
+    "synthetic_degradation": "Pillow BICUBIC downsample by exactly 4 in each dimension",
+    "bicubic_baseline": "Pillow BICUBIC resize from synthetic LR to cropped display reference dimensions",
+    "metric_data_range": 255,
+    "valid_mask": "all pixels in the cropped display image; no geospatial/nodata mask is available",
+    "metrics": "RGB pooled PSNR and MAE over all valid channel samples; SSIM is computed per channel with the existing fixed 7x7 implementation and averaged equally across channels",
+    "scientific_claim": "None. These display-image scores do not establish sensor-matched satellite SR accuracy."
+  },
+  "samples": [
+    {
+      "sample_id": "landsat9_poppies_display",
+      "title": "Landsat 9 natural-color image of California poppies",
+      "source_family": "Landsat",
+      "sensor": "Landsat 9 OLI-derived multimedia display product",
+      "acquisition_date": "2023-04-15",
+      "source_page": "https://science.nasa.gov/mission/landsat/multimedia/",
+      "source_asset_url": "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/landsat/2024/03/poppies_wallpaper.jpg?fit=clip&h=1024&w=1024",
+      "local_path": "data/external/task006b/landsat9_poppies_rgb.jpg",
+      "local_file_size_bytes": 197070,
+      "local_sha256": "0762ac5d519ab704e3da9e55e3f8ee0eaa5cfc95d67091641d7774ab08a04596",
+      "format": "JPEG",
+      "decoded_mode": "RGB8",
+      "decoded_dimensions_width_height": [576, 1024],
+      "display_pixel_resolution": "576x1024 pixels; no map scale/GSD or CRS in this JPEG",
+      "license": "Public domain as a NASA/USGS Landsat-derived multimedia product",
+      "license_url": "https://science.nasa.gov/mission/landsat/multimedia/",
+      "attribution": "USGS/NASA Landsat",
+      "permitted_use": "NASA states Landsat-derived multimedia products on this page are public domain; retain the data-source attribution.",
+      "preprocessing": "Existing Task 006B JPEG, EXIF-transposed by the RGB reader, center-cropped only if needed for x4, then synthetically downsampled and reconstructed.",
+      "limitations": [
+        "Presentation-stretched RGB, not calibrated reflectance or original Landsat measurement values.",
+        "No geospatial CRS, affine transform, nodata mask, sensor point-spread function, or same-sensor high-resolution target is included."
+      ]
+    },
+    {
+      "sample_id": "sentinel2_oresund_2019",
+      "title": "Oresund Bridge in Denmark, Sentinel-2 L2A true-color display",
+      "source_family": "Sentinel-2",
+      "sensor": "Copernicus Sentinel-2 MSI, L2A true-color rendered JPEG",
+      "acquisition_date": "2019-01-02",
+      "source_page": "https://commons.wikimedia.org/wiki/File:2019-01-02-00_00_2019-01-02-23_59_Sentinel-2_L2A_True_color_(53567395025).jpg",
+      "source_asset_url": "https://live.staticflickr.com/65535/53567395025_1165a367f4_o.jpg",
+      "local_path": "data/external/task006c/sentinel2_oresund_2019-01-02.jpg",
+      "local_file_size_bytes": 74813,
+      "local_sha256": "328ad7976f99d8eb24f6f65c848d2a1dc43866960fd0a956d21ce87bb9ebcfa9",
+      "format": "JPEG",
+      "decoded_mode": "RGB8",
+      "decoded_dimensions_width_height": [630, 473],
+      "display_pixel_resolution": "630x473 pixels; presentation export has no map scale/GSD or CRS",
+      "sensor_band_resolution_context": "Sentinel-2 visible B02/B03/B04 bands are nominally 10 m at source-product level; the displayed JPEG's resampling scale is unspecified.",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
+      "attribution": "Sentinel Hub; Contains modified Copernicus Sentinel data 2019",
+      "permitted_use": "The file page grants copying, distribution, and adaptation with appropriate credit, a link to CC BY 2.0, and an indication of changes. Copernicus source attribution is also required; do not imply EU endorsement.",
+      "preprocessing": "Flickr Sentinel Hub RGB display export, decoded as RGB8, EXIF-transposed, center-cropped from 630x473 to 628x472 for the x4 synthetic protocol, then synthetically downsampled and reconstructed.",
+      "limitations": [
+        "Rendered RGB display image rather than source reflectance bands; no original multispectral values are present.",
+        "No CRS, affine transform, nodata mask, sensor point-spread function, or same-sensor high-resolution target is included."
+      ]
+    },
+    {
+      "sample_id": "sentinel2_sahara_2023",
+      "title": "Star dunes in Algeria, Sentinel-2 L2A true-color display",
+      "source_family": "Sentinel-2",
+      "sensor": "Copernicus Sentinel-2 MSI, L2A true-color rendered JPEG",
+      "acquisition_date": "2023-01-03",
+      "source_page": "https://commons.wikimedia.org/wiki/File:2023-01-03-00_00_2023-01-03-23_59_Sentinel-2_L2A_True_color_(53182869869).jpg",
+      "source_asset_url": "https://live.staticflickr.com/65535/53182869869_835207375a_k.jpg",
+      "local_path": "data/external/task006c/sentinel2_sahara_2023-01-03.jpg",
+      "local_file_size_bytes": 540844,
+      "local_sha256": "1fbd8d3a25b21ff16545d63f564ffb72c39fa899a22889e40245588cb3ca6030",
+      "format": "JPEG",
+      "decoded_mode": "RGB8",
+      "decoded_dimensions_width_height": [2048, 1664],
+      "display_pixel_resolution": "2048x1664 pixels (Flickr 2048-size rendition); presentation export has no map scale/GSD or CRS",
+      "sensor_band_resolution_context": "Sentinel-2 visible B02/B03/B04 bands are nominally 10 m at source-product level; the displayed JPEG's resampling scale is unspecified.",
+      "license": "CC BY 2.0",
+      "license_url": "https://creativecommons.org/licenses/by/2.0/",
+      "attribution": "Sentinel Hub; Contains modified Copernicus Sentinel data 2023",
+      "permitted_use": "The file page grants copying, distribution, and adaptation with appropriate credit, a link to CC BY 2.0, and an indication of changes. Copernicus source attribution is also required; do not imply EU endorsement.",
+      "preprocessing": "Flickr Sentinel Hub 2048-pixel RGB display rendition, decoded as RGB8, EXIF-transposed, no crop needed for x4, then synthetically downsampled and reconstructed.",
+      "limitations": [
+        "Rendered RGB display image rather than source reflectance bands; no original multispectral values are present.",
+        "No CRS, affine transform, nodata mask, sensor point-spread function, or same-sensor high-resolution target is included."
+      ]
+    }
+  ]
+}

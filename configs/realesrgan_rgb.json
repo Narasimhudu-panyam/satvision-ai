@@ -1,0 +1,19 @@
+{
+  "model_name": "realesr-general-x4v3",
+  "architecture": "SRVGGNetCompact",
+  "channels": 3,
+  "native_scale": 4,
+  "num_features": 64,
+  "num_convolutions": 32,
+  "activation": "prelu",
+  "weights_path": "checkpoints/realesrgan/realesr-general-x4v3.pth",
+  "weights_url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth",
+  "weights_size_bytes": 4885111,
+  "weights_sha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",
+  "license": "BSD-3-Clause",
+  "tile_size": 128,
+  "tile_pad": 34,
+  "input_bit_depth": 8,
+  "input_color_space": "RGB",
+  "output_bit_depth": 8
+}

@@ -251,6 +251,16 @@ For the completed three-model Phase 3 comparison, pass `--gan-marker checkpoints
 
 Task 006 Phase 1 pretraining, Phase 2 adversarial training, and Phase 3 evaluation are complete as reported above. Task 005's one-step smoke artifacts remain implementation checks only. Task 003 dataset statistics, Task 004 bicubic results, and Task 006 model comparisons are real-data artifacts; the synthetic test suite is software verification only.
 
+## Task 006B: separate RGB visual inference
+
+An optional, separate 8-bit RGB path integrates the official Real-ESRGAN `realesr-general-x4v3` checkpoint for PNG/JPEG x4 tiled inference. It keeps the existing one-channel PROBA-V NIR pipeline and checkpoints separate, uses the existing project `.venv` without new packages, supports CPU fallback, and rejects scientific/multispectral or >8-bit input instead of silently converting it. Model output is a display estimate, not measured satellite detail.
+
+The completed synthetic experiment uses a public-domain Landsat 9 display JPEG, synthetically downsamples it, then compares bicubic and Real-ESRGAN outputs against the original display image. On this single synthetic sample, bicubic measured 20.979962 dB PSNR / 0.458968 SSIM / 16.375882 8-bit MAE; Real-ESRGAN measured 20.394069 / 0.461807 / 17.497607. This is mixed performance, not sensor-paired satellite validation. RTX 2050 inference took 0.315574 s with 14,610,944 bytes peak PyTorch CUDA allocation at tile 128 and halo 34. See [the Task 006B report](docs/task006b-general-rgb-super-resolution.md) for provenance, license/source links, exact results, limitations, and PowerShell reproduction commands. The image, downloaded checkpoint, and generated reports are excluded from Git.
+
+## Task 006C: RGB robustness checks
+
+Task 006C evaluates the same model against synthetic x4 degradations of three legally documented RGB display images: one Landsat 9 and two Sentinel-2. With the fixed 255 data range, weighted bicubic metrics were 27.690544 dB PSNR / 0.760210 SSIM / 5.432097 MAE; Real-ESRGAN measured 27.038823 / 0.739874 / 6.175415. The model regressed on the aggregate synthetic metrics. Tile-size comparison on the 2048x1664 sample differed by 0.007474 DN mean and 1 DN maximum. These visual JPEGs are not sensor-matched references or calibrated reflectance, so the results do not justify fine-tuning or scientific claims. See [the Task 006C report](docs/task006c-rgb-robustness-validation.md) and [sample manifest](data/manifests/task006c_rgb_evaluation.json). Raw sample images and generated report outputs remain excluded from Git.
+
 ## Task 003: real dataset preparation
 
 The official PROBA-V archive download, dataset analysis, deterministic 12-scene NIR subset, reproducible manifest, and display-only satellite visualization workflow are documented in [docs/task003-dataset-engineering.md](docs/task003-dataset-engineering.md). Raw imagery is excluded from Git. Task 003 does not run model training or bicubic evaluation.
