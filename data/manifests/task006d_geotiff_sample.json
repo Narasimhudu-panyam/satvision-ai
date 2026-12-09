@@ -1,0 +1,34 @@
+{
+  "task": "006D",
+  "sample_id": "usgs_3dep_meteor_crater_2m_lidar_dem",
+  "purpose": "Small real GeoTIFF provenance and metadata round-trip demonstration; not an optical satellite SR evaluation sample",
+  "source_page": "https://xrtechgroup.com/satellite-image-gallery/free-dem-samples/",
+  "source_download_url": "https://xrtechgroup.com/wp-content/uploads/2026/11/meteor-crater-arizona-2m-lidar-dem-sample.tif",
+  "source_data_program": "U.S. Geological Survey 3D Elevation Program (3DEP), airborne lidar-derived elevation raster",
+  "location": "Meteor Crater, Arizona, United States",
+  "license": "The source page identifies the sample data as public-domain USGS 3DEP data and requests USGS credit",
+  "attribution": "U.S. Geological Survey 3D Elevation Program (USGS 3DEP)",
+  "source_page_sample_specs": {
+    "grid_spacing_metres": 2,
+    "coordinate_reference_system": "EPSG:32612",
+    "sample_file_size_bytes": 1690046
+  },
+  "verified_local_file": {
+    "path": "data/external/task006d/meteor-crater-arizona-2m-lidar-dem-sample.tif",
+    "format": "GeoTIFF",
+    "width": 1200,
+    "height": 800,
+    "bands": 1,
+    "dtype": "float32",
+    "nodata": -9999.0,
+    "valid_pixel_percent": 100.0,
+    "measured_min_valid": 1562.4229736328125,
+    "measured_max_valid": 1750.3162841796875,
+    "sha256": "303bee051038375510c1f7894f83c802497d4c5c0d0c5f1400ed86f9b2f97755"
+  },
+  "permitted_use_note": "The public page states the USGS sample can be used freely with USGS attribution. The downloaded file is excluded from Git; this manifest records its provenance and measured properties.",
+  "limitations": [
+    "This is a DEM derived from airborne lidar, not a satellite optical image.",
+    "The sample demonstrates geospatial I/O and metadata preservation only; it does not support an optical super-resolution quality claim."
+  ]
+}

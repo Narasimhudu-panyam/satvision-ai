@@ -264,3 +264,29 @@ Task 006C evaluates the same model against synthetic x4 degradations of three le
 ## Task 003: real dataset preparation
 
 The official PROBA-V archive download, dataset analysis, deterministic 12-scene NIR subset, reproducible manifest, and display-only satellite visualization workflow are documented in [docs/task003-dataset-engineering.md](docs/task003-dataset-engineering.md). Raw imagery is excluded from Git. Task 003 does not run model training or bicubic evaluation.
+
+## Task 006D: unified local image processing
+
+The unified library layer inspects PNG/JPEG/TIFF properties, routes compatible 8-bit RGB to the separate Real-ESRGAN x4 display model, routes verified one-band uint16 NIR to the existing x3 RRDBNet, and uses bicubic or per-band bilinear interpolation for other categories. A one-channel image is never inferred to be NIR from its shape: provide explicit spectral metadata or `--confirm-nir`. Learned outputs are estimates, and the ESRGAN-inspired NIR generator remains a manual choice because its Task 006 metrics regressed against bicubic in PSNR and MAE.
+
+Run a local image operation from PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/process_image.py `
+  --input data/external/task006c/sentinel2_oresund_2019-01-02.jpg `
+  --output reports/visualizations/task006d/sentinel2_oresund_x4.png `
+  --scale 4 `
+  --model auto `
+  --device auto `
+  --result-json reports/generated/task006d/sentinel2_oresund_x4.json
+```
+
+Use `--model interpolation` or `--model bicubic` to select resizing explicitly. Real-ESRGAN is native x4; existing NIR generators are native x3. Other factors use interpolation. Use `--confirm-nir` only when the source is known to be NIR; then `--model rrdbnet_nir --scale 3` can select the trained NIR model. Pass `--reference` and, for floating rasters, `--reference-data-range` to enable metrics. No reference means no PSNR/SSIM/MAE are computed.
+
+PNG/JPEG processing needs only the existing Pillow/PyTorch environment. GeoTIFF uses the optional `geo` extra (`rasterio>=1.4.4,<1.5` for the Python 3.11 project environment). Rasterio 1.4.4 with bundled GDAL 3.10.3 and PROJ 9.6.0 was installed from the official PyPI CPython 3.11 Windows x64 wheel into `.venv`; no global GDAL or PATH changes were made. Synthetic fixtures and a small public-domain USGS 3DEP lidar DEM confirmed GeoTIFF read/write, grid transforms, masks, data types and band metadata. The measured DEM sample and its provenance are recorded in [the Task 006D sample manifest](data/manifests/task006d_geotiff_sample.json). The engine caps input file size, dimensions, band count, and output pixel count. GeoTIFF output writes overlapping windows, preserves CRS, scaled affine transform, band descriptions/tags, nodata and projected validity masks. Display RGB files have no invented CRS. See [Task 006D implementation notes](docs/task006d-unified-image-processing.md) for routing, mask semantics, limits, benchmark results, and remaining limitations.
+
+Real inference demonstrations used the existing CUDA environment: the Task 006C Oresund RGB JPEG ran through native x4 Real-ESRGAN in 32.1050 s (22,426,624 bytes peak allocated), and a PROBA-V training NIR frame ran through native x3 RRDBNet in 3.7457 s (27,549,184 bytes peak allocated). Both produced actual files under the ignored `reports/visualizations/task006d/`; neither used an HR reference or generated metrics. The uint16 NIR output remained 16-bit. No checkpoint was modified.
+
+GeoTIFF verification used Rasterio 1.4.4 / bundled GDAL 3.10.3 / PROJ 9.6.0. A public-domain USGS 3DEP lidar DEM (1200x800 float32, EPSG:32612, 2 m pixels, nodata -9999) was processed to 2400x1600 in 3.4037 s; CRS, extent, nodata and float32 values were retained and pixel size became 1 m. Synthetic georeferenced tests covered uint8 grayscale x2/x3/x4, uint16 NIR x3, RGB x4, five-band uint16 x2, and float32 x4. A 3072x2048 synthetic uint16 raster was tiled to x2 in 2.4321 s with a measured 59,572,224-byte working-set increase over its pre-processing high-water mark. The real lidar DEM is a geospatial I/O demonstration, not a satellite SR quality sample; see [provenance manifest](data/manifests/task006d_geotiff_sample.json).
+
+Final Task 006D checks: **109 tests passed**, Ruff passed, `pip check` found no broken requirements, compilation passed and `git diff --check` passed (with Windows LF-to-CRLF notices only). The existing RRDBNet and GAN checkpoint hashes still match their completion markers. No training or large dataset download was performed.
