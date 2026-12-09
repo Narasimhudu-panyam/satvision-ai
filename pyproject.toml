@@ -15,6 +15,13 @@ dependencies = ["numpy>=1.24", "Pillow>=10.0"]
 dev = ["pytest>=8.0", "ruff>=0.5"]
 gpu = ["torch>=2.2"]
 geo = ["rasterio>=1.4.4,<1.5"]
+api = [
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
+    "pydantic==2.14.4",
+    "python-multipart==0.0.34",
+]
+api-test = ["httpx==0.29.0"]
 
 [tool.setuptools]
 package-dir = {"" = "src"}

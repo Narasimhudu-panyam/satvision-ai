@@ -21,13 +21,24 @@ data/raw/**
 data/processed/**
 data/interim/**
 data/external/**
+data/api/**
 !data/**/.gitkeep
+!data/api/.gitkeep
 *.pt
 *.pth
 *.ckpt
 *.onnx
 checkpoints/
 runs/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Generated evaluation outputs (keep report directory tracked)
 reports/generated/**

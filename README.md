@@ -290,3 +290,21 @@ Real inference demonstrations used the existing CUDA environment: the Task 006C 
 GeoTIFF verification used Rasterio 1.4.4 / bundled GDAL 3.10.3 / PROJ 9.6.0. A public-domain USGS 3DEP lidar DEM (1200x800 float32, EPSG:32612, 2 m pixels, nodata -9999) was processed to 2400x1600 in 3.4037 s; CRS, extent, nodata and float32 values were retained and pixel size became 1 m. Synthetic georeferenced tests covered uint8 grayscale x2/x3/x4, uint16 NIR x3, RGB x4, five-band uint16 x2, and float32 x4. A 3072x2048 synthetic uint16 raster was tiled to x2 in 2.4321 s with a measured 59,572,224-byte working-set increase over its pre-processing high-water mark. The real lidar DEM is a geospatial I/O demonstration, not a satellite SR quality sample; see [provenance manifest](data/manifests/task006d_geotiff_sample.json).
 
 Final Task 006D checks: **109 tests passed**, Ruff passed, `pip check` found no broken requirements, compilation passed and `git diff --check` passed (with Windows LF-to-CRLF notices only). The existing RRDBNet and GAN checkpoint hashes still match their completion markers. No training or large dataset download was performed.
+
+## Task 007: local FastAPI backend
+
+The API reuses the Task 006D image inspection, routing, GeoTIFF and model-processing code. It adds versioned upload, image inspection, model/system information, bounded asynchronous jobs, SQLite history, downloads and separate display-only previews. Uploads are content-sniffed and resource-token protected. Only one API process and one inference worker may use a data directory at a time.
+
+Install the pinned API/test dependencies in the existing local environment and start the loopback-only server from PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple --only-binary=:all: -e ".[dev,api,api-test,geo]" -c requirements-api.lock
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m uvicorn --app-dir src satvision_ai.api.app:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Swagger UI is at `http://127.0.0.1:8000/docs`. The service defaults to local storage under ignored `data/api/`; `SATVISION_API_*` settings are listed in `.env.example` and [the Task 007 backend guide](docs/task007-fastapi-backend.md). The example file is a template; set overrides in the PowerShell environment before server startup. Do not bind this unauthenticated, single-user service to a public interface; resource tokens do not replace multi-user authentication.
+
+An actual local Uvicorn run exercised the existing Sentinel-2 RGB image through Real-ESRGAN x4 in 1.3354 s, a PROBA-V NIR LR frame through RRDBNet x3 in 0.3058 s, and a public-domain USGS 3DEP lidar GeoTIFF through bicubic x2 in 1.9438 s. All three upload, job, download and preview flows completed; Swagger and OpenAPI returned HTTP 200. Downloaded outputs were verified as uint8 RGB JPEG, uint16 NIR PNG, and float32 GeoTIFF with CRS, bounds, nodata and scaled resolution retained. No HR references were supplied, so these are integration timings only and contain no quality metrics. The GeoTIFF sample is lidar elevation data rather than satellite imagery. Full per-sample details and memory values are in [the Task 007 technical report](docs/task007-fastapi-backend.md).
+
+Task 007 verification: **121 tests passed**; Ruff, `pip check`, compilation and `git diff --check` passed. The existing RRDBNet and ESRGAN-inspired checkpoint SHA-256 values remained unchanged.
