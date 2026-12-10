@@ -105,6 +105,7 @@ def test_openapi_system_models_and_docs(api) -> None:
         "/api/v1/models",
         "/api/v1/images/upload",
         "/api/v1/images/{image_id}",
+        "/api/v1/images/{image_id}/preview",
         "/api/v1/enhance",
         "/api/v1/jobs/{job_id}",
         "/api/v1/jobs/{job_id}/download",
@@ -140,6 +141,31 @@ def test_upload_sniffs_actual_format_and_scopes_capability(api) -> None:
     assert detail.status_code == 200
     database = settings.database_path.read_bytes()
     assert token.encode() not in database
+
+
+def test_source_preview_requires_capability_and_leaves_geotiff_unchanged(api) -> None:
+    client, settings = api
+    source_bytes = geotiff_bytes()
+    uploaded, token = upload(client, source_bytes, "source.tif")
+    image_id = uploaded["image_id"]
+
+    unauthorized = client.get(
+        f"/api/v1/images/{image_id}/preview",
+        headers={"X-Resource-Token": "wrong"},
+    )
+    assert unauthorized.status_code == 404
+
+    preview = client.get(
+        f"/api/v1/images/{image_id}/preview",
+        headers={"X-Resource-Token": token},
+    )
+    assert preview.status_code == 200
+    assert preview.headers["content-type"] == "image/jpeg"
+    assert preview.headers["x-satvision-preview"].startswith("display-only")
+    with Image.open(io.BytesIO(preview.content)) as image:
+        assert image.size == (9, 7)
+    stored_record = JobStore(settings.database_path).authorized_image(image_id, token)
+    assert Path(stored_record["file_path"]).read_bytes() == source_bytes
 
 
 def test_invalid_and_oversized_uploads_fail_cleanly(tmp_path: Path) -> None:

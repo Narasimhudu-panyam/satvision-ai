@@ -44,7 +44,8 @@ def _preview_from_tiff(source: Path, max_side: int) -> tuple[Image.Image, tuple[
             resampling=Resampling.average,
         )
         valid = ~np.ma.getmaskarray(sample)
-        array = np.asarray(sample.filled(np.nan), dtype=np.float32)
+        # Convert before filling so integer rasters can represent NaN in masked cells.
+        array = np.asarray(sample.astype(np.float32).filled(np.nan), dtype=np.float32)
         if len(indexes) == 1:
             channel = _display_band(array[0], valid[0])
             preview = Image.fromarray(channel, mode="L").convert("RGB")

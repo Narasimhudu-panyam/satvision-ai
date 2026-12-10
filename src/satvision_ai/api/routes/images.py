@@ -9,9 +9,17 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from satvision_ai.api.dependencies import Services, get_services, require_resource_token
-from satvision_ai.api.files import InvalidImageUpload, move_no_overwrite, stage_upload
+from satvision_ai.api.files import (
+    InvalidImageUpload,
+    confined_path,
+    move_no_overwrite,
+    stage_upload,
+)
+from satvision_ai.api.previews import create_display_preview
 from satvision_ai.api.schemas import ImageInfoResponse, ImageUploadResponse
 from satvision_ai.api.security import issue_token, token_digest
 from satvision_ai.api.store import ResourceNotFound
@@ -112,4 +120,42 @@ def get_image(
         inspection=image["inspection"],
         uploaded_at=image["uploaded_at"],
         file_size_bytes=image["file_size_bytes"],
+    )
+
+
+@router.get("/{image_id}/preview")
+def get_image_preview(
+    image_id: str,
+    token: Annotated[str, Depends(require_resource_token)],
+    services: Annotated[Services, Depends(get_services)],
+) -> FileResponse:
+    """Return a temporary display derivative of an authorized uploaded source."""
+    try:
+        image = services.store.authorized_image(image_id, token)
+    except ResourceNotFound as exc:
+        raise HTTPException(status_code=404, detail="image not found") from exc
+    try:
+        source = confined_path(services.settings.data_root, image["file_path"])
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="image data is unavailable") from exc
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="image data is unavailable")
+
+    preview_path = services.settings.preview_root / f"source-{uuid.uuid4().hex}.jpg"
+    try:
+        create_display_preview(source, preview_path)
+    except (OSError, RuntimeError, ValueError) as exc:
+        preview_path.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=415,
+            detail="a browser preview could not be created for this image",
+        ) from exc
+    return FileResponse(
+        preview_path,
+        media_type="image/jpeg",
+        filename=f"satvision-{image_id}-source-preview.jpg",
+        headers={
+            "X-Satvision-Preview": "display-only; 8-bit derivative; source unchanged",
+        },
+        background=BackgroundTask(preview_path.unlink, missing_ok=True),
     )

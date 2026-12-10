@@ -50,3 +50,14 @@ reports/visualizations/**
 .idea/
 Thumbs.db
 Desktop.ini
+
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/.env.local
+frontend/.env.*.local
+!frontend/.env.local.example
+frontend/playwright-report/
+frontend/test-results/
+frontend/coverage/
+frontend/tsconfig.tsbuildinfo

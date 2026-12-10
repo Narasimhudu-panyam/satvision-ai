@@ -308,3 +308,48 @@ Swagger UI is at `http://127.0.0.1:8000/docs`. The service defaults to local sto
 An actual local Uvicorn run exercised the existing Sentinel-2 RGB image through Real-ESRGAN x4 in 1.3354 s, a PROBA-V NIR LR frame through RRDBNet x3 in 0.3058 s, and a public-domain USGS 3DEP lidar GeoTIFF through bicubic x2 in 1.9438 s. All three upload, job, download and preview flows completed; Swagger and OpenAPI returned HTTP 200. Downloaded outputs were verified as uint8 RGB JPEG, uint16 NIR PNG, and float32 GeoTIFF with CRS, bounds, nodata and scaled resolution retained. No HR references were supplied, so these are integration timings only and contain no quality metrics. The GeoTIFF sample is lidar elevation data rather than satellite imagery. Full per-sample details and memory values are in [the Task 007 technical report](docs/task007-fastapi-backend.md).
 
 Task 007 verification: **121 tests passed**; Ruff, `pip check`, compilation and `git diff --check` passed. The existing RRDBNet and ESRGAN-inspired checkpoint SHA-256 values remained unchanged.
+
+## Task 008: local web application
+
+The Next.js frontend lives in `frontend/` and follows the approved white, ocean-blue, and navy SatVision design. Its eight routes are Home, Enhance, Comparison, Analysis, Models, History, System, and About. The Home page includes an interactive Earth scene, an orbiting satellite, and the processing workspace. Earth uses a locally stored, credited NASA Blue Marble texture, a low-power WebGL context, a device-pixel-ratio cap of 1.35, and a static texture fallback for reduced motion or unavailable WebGL.
+
+Run the backend in one PowerShell terminal and the frontend in another. Both bind to loopback:
+
+```powershell
+# Terminal 1, from the project root
+.\.venv\Scripts\python.exe -m uvicorn --app-dir src satvision_ai.api.app:app --host 127.0.0.1 --port 8000 --workers 1
+
+# Terminal 2
+Push-Location frontend
+node --version  # Node 20.9 or newer; verified here with v24.18.0
+npm --version   # verified here with 11.16.0
+npm ci --registry=https://registry.npmjs.org
+if (-not (Test-Path .env.local)) { Copy-Item .env.local.example .env.local }
+npm run dev
+Pop-Location
+```
+
+`frontend/package-lock.json` pins the frontend dependency graph. The install used the official npm registry without force peer-dependency flags. Direct versions include Next.js 16.5.1, React 19.3.1, Tailwind CSS 4.3.5, Three.js 0.187.0, React Three Fiber 9.8.2, Motion 15.0.2, Lucide React 1.89.0, TypeScript 7.0.2, and Playwright 1.65.2. `npm ls --depth=0`, TypeScript, and the optimized production build passed.
+
+The browser calls the existing `/api/v1` FastAPI endpoints for health, system/model capabilities, uploads, inspection, enhancement jobs, polling, previews, downloads, history, and deletion. The approved `GET /api/v1/images/{image_id}/preview` route requires the upload capability token and returns an 8-bit display derivative; the scientific source remains unchanged. Upload-issued capability tokens are held in tab-scoped `sessionStorage` for up to 12 hours and are sent in headers, never URLs. This remains a local, single-user service: do not expose it publicly without real user authentication and deployment hardening. Browser previews are display-only; use Download for the original-precision result. Metrics are shown only when the caller supplies and confirms a corresponding reference.
+
+The production browser tests used the local Sentinel-2 Oresund JPEG, a prepared PROBA-V NIR LR image with explicit NIR confirmation, and the documented USGS 3DEP GeoTIFF. All three jobs completed through the UI. Browser downloads returned `.jpg`, `.png`, and `.tif`; the NIR workflow used CUDA RRDBNet x3 and GeoTIFF used CPU interpolation x2 with CRS and metadata displayed. No reference was supplied, so the UI returned no quality metrics. In the latest recorded production-browser run, backend job durations were 4.30 s for RGB Real-ESRGAN x4, 0.85 s for NIR RRDBNet x3, and 5.33 s for 1200x800 float32 GeoTIFF x2 interpolation. These are individual machine- and cache-dependent observations, not performance guarantees. The GeoTIFF is elevation data, not satellite imagery.
+
+Re-run the frontend checks from PowerShell:
+
+```powershell
+Push-Location frontend
+npm run typecheck
+npm run build
+npm test
+Pop-Location
+
+# From the project root, with the local .venv
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\ruff.exe check .
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m compileall -q src tests scripts
+git diff --check
+```
+
+Verified Task 008 results: **4 Playwright checks passed and 8 viewport-specific checks were skipped** across desktop, tablet, and phone-sized Edge projects; **122 Python tests passed**; frontend typecheck/build, Ruff, `pip check`, Python compilation, and `git diff --check` passed. Screenshots for all eight routes and actual RGB, NIR, GeoTIFF, tablet, and mobile workflows are in ignored local artifacts under `reports/generated/task008/screenshots/`. Full evidence, API scope, timings, browser rendering measurements, and limitations are in [the Task 008 implementation report](docs/task008-frontend-development.md).
